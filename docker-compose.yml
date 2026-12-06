@@ -1,0 +1,42 @@
+services:
+  huntline:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agent-suite-huntline:latest
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HUNTLINE_HOST: 0.0.0.0
+      HUNTLINE_PORT: 8002
+      HUNTLINE_DB_PATH: /data/huntline.db
+      DATABASE_URL: ${DATABASE_URL:-}
+      HUNTLINE_DATABASE_URL: ${HUNTLINE_DATABASE_URL:-}
+    ports:
+      - "${HUNTLINE_PORT:-8002}:8002"
+    volumes:
+      - huntline_data:/data
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-huntline}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-huntline}
+      POSTGRES_DB: ${POSTGRES_DB:-huntline}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - huntline_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-huntline} -d ${POSTGRES_DB:-huntline}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  huntline_data:
+  huntline_pgdata:
