@@ -41,7 +41,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     settings = HuntlineSettings.from_env(args.env_file)
     if settings.log_json:
-        configure_structured_logging(json_output=True)
+        configure_structured_logging()
     if args.transport == "stdio":
         app = create_app_from_env(args.env_file)
         app.state.mcp.run_stdio()
@@ -55,6 +55,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             raise SystemExit(
                 "Multi-worker mode requires PostgreSQL or a file-backed database (not :memory:)."
             )
+        settings.validate_runtime_security()
         if args.env_file:
             os.environ["AGENT_SUITE_ENV_FILE"] = str(args.env_file)
         uvicorn.run(

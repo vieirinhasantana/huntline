@@ -80,7 +80,7 @@ export DATABASE_URL="postgresql://huntline:huntline@localhost:5432/huntline"
 uv run python -m huntline
 ```
 
-## Docker
+## Docker & Production Deployment
 
 Slim multi-stage image (`python:3.12-slim`), non-root user, data in `/data`:
 
@@ -90,6 +90,8 @@ POSTGRES_PASSWORD=secret HUNTLINE_AUTH_API_KEYS=hl-prod-key \
   docker compose -f docker-compose.prod.yml up -d --build  # Production (PostgreSQL + auth + workers)
 ```
 
+Production guardrails (`HUNTLINE_ENV=production`) fail closed unless PostgreSQL `DATABASE_URL` and authentication (`HUNTLINE_REQUIRE_AUTH=true` + API keys or JWT public key) are configured. Multi-worker watch polling uses PostgreSQL advisory locks (`scheduler_lease`) so only one worker polls each cycle. Configure Kubernetes/load-balancer probes against `/health`, `/ready`, and `/metrics`.
+
 ## Architecture
 
 Clean Architecture: `interfaces → application / infrastructure → domain`. See [ARCHITECTURE.md](ARCHITECTURE.md) and [AGENTS.md](AGENTS.md).
@@ -98,6 +100,7 @@ Clean Architecture: `interfaces → application / infrastructure → domain`. Se
 
 ```bash
 uv run ruff check src tests
+uv run mypy
 uv run pytest -v
 ```
 

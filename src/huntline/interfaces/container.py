@@ -46,7 +46,9 @@ class HuntlineContainer:
         close_replay = getattr(self.x402_replay_store, "close", None)
         if callable(close_replay):
             close_replay()
-        self.store.close()
+        close_store = getattr(self.store, "close", None)
+        if callable(close_store):
+            close_store()
 
 
 def build_container(
@@ -58,10 +60,14 @@ def build_container(
     webhook_dispatcher: WebhookDispatcher | None = None,
     webhook_hmac_secret: str | None = None,
     revocation_store: RevocationStore | None = None,
+    db_pool_min_size: int = 1,
+    db_pool_max_size: int = 10,
 ) -> HuntlineContainer:
     """Instantiate SQLite or PostgreSQL adapters and wire them into HuntlineService."""
     dsn = database_url if database_url is not None else db_path
-    store = create_huntline_store(dsn)
+    store = create_huntline_store(
+        dsn, pool_min_size=db_pool_min_size, pool_max_size=db_pool_max_size
+    )
     a2a_store = create_task_store(dsn)
     resolved_revocation = revocation_store or create_revocation_store(dsn)
     probe = HttpxTargetProbe(transport=http_transport)

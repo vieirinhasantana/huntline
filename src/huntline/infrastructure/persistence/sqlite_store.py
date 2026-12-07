@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -67,6 +69,7 @@ class HuntlineStore:
     def __init__(self, db_path: str | Path = ":memory:") -> None:
         self._db_path = str(db_path)
         self._lock = threading.RLock()
+        self._scheduler_lock = threading.Lock()
         self._conn = sqlite3.connect(
             self._db_path,
             isolation_level=None,
@@ -78,6 +81,17 @@ class HuntlineStore:
                 self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA busy_timeout=5000")
             self._conn.executescript(_SCHEMA_SQL)
+
+    @contextmanager
+    def scheduler_lease(self, lock_name: str = "huntline:watch_scheduler") -> Iterator[bool]:
+        """Acquire a non-blocking local scheduler lease so overlapping ticks skip cleanly."""
+        _ = lock_name
+        acquired = self._scheduler_lock.acquire(blocking=False)
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                self._scheduler_lock.release()
 
     def upsert_source(
         self,

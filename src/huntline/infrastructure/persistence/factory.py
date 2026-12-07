@@ -13,8 +13,15 @@ from huntline.infrastructure.persistence.postgres_store import PostgresHuntlineS
 from huntline.infrastructure.persistence.sqlite_store import HuntlineStore
 
 
-def create_huntline_store(dsn: str | Path = ":memory:") -> HuntlineRepository:
+def create_huntline_store(
+    dsn: str | Path = ":memory:",
+    *,
+    pool_min_size: int = 1,
+    pool_max_size: int = 10,
+) -> HuntlineRepository:
     """Create PostgresHuntlineStore for postgresql:// DSNs or HuntlineStore otherwise."""
     if is_postgres_dsn(dsn):
-        return PostgresHuntlineStore(str(dsn))
+        return PostgresHuntlineStore(
+            str(dsn), pool_min_size=pool_min_size, pool_max_size=pool_max_size
+        )
     return HuntlineStore(normalize_sqlite_path(dsn))

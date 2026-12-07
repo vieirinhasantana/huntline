@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
+
+from core_ledger.infrastructure.migrations import Migration, apply_postgres_migrations
 
 from huntline.domain.entities import (
     OpportunityDomain,
@@ -73,6 +76,33 @@ _PG_SCHEMA_STATEMENTS: tuple[str, ...] = (
 )
 
 
+_PG_STORE_MIGRATIONS: tuple[Migration, ...] = (
+    Migration(
+        version=1,
+        name="initial_huntline_schema",
+        statements=_PG_SCHEMA_STATEMENTS,
+    ),
+    Migration(
+        version=2,
+        name="huntline_production_indexes",
+        statements=(
+            """
+            CREATE INDEX IF NOT EXISTS idx_opportunities_domain_source
+                ON opportunities (domain, source_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_watches_status_agent
+                ON watches (status, agent_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_deliveries_watch_sent
+                ON deliveries (watch_id, sent_at)
+            """,
+        ),
+    ),
+)
+
+
 class PostgresHuntlineStore:
     """Thread-safe PostgreSQL store implementing HuntlineRepository."""
 
@@ -82,6 +112,8 @@ class PostgresHuntlineStore:
         *,
         conn: Any | None = None,
         pool: PostgresConnectionPool | None = None,
+        pool_min_size: int = 1,
+        pool_max_size: int = 10,
     ) -> None:
         if conn is None and pool is None and not dsn:
             raise ValueError("Provide a PostgreSQL DSN, pool, or an explicit DB-API connection")
@@ -89,12 +121,34 @@ class PostgresHuntlineStore:
         self._direct_lock = threading.RLock()
         self._direct_conn = conn
         self._pool = (
-            pool if pool is not None else (PostgresConnectionPool(dsn) if conn is None else None)
+            pool
+            if pool is not None
+            else (
+                PostgresConnectionPool(dsn, min_size=pool_min_size, max_size=pool_max_size)
+                if conn is None
+                else None
+            )
         )
         self._owns_pool = conn is None and pool is None
         with self._borrow_conn() as active:
-            for stmt in _PG_SCHEMA_STATEMENTS:
-                pg_execute(active, stmt)
+            apply_postgres_migrations(active, _PG_STORE_MIGRATIONS, scope="huntline_store")
+
+    @contextmanager
+    def scheduler_lease(self, lock_name: str = "huntline:watch_scheduler") -> Iterator[bool]:
+        """Try acquiring a PostgreSQL advisory lock so only one worker polls watches."""
+        with self._borrow_conn() as conn:
+            row = pg_fetchone(
+                conn,
+                "SELECT pg_try_advisory_lock(hashtext(%s)) AS acquired",
+                (lock_name,),
+            )
+            acquired = bool(row["acquired"]) if row is not None else False
+            try:
+                yield acquired
+            finally:
+                if acquired:
+                    with contextlib.suppress(Exception):
+                        pg_execute(conn, "SELECT pg_advisory_unlock(hashtext(%s))", (lock_name,))
 
     @contextmanager
     def _borrow_conn(self) -> Iterator[Any]:

@@ -1,5 +1,6 @@
 """huntline-oss package."""
 
+from huntline._version import __version__
 from huntline.application.service import HuntlineService
 from huntline.domain.entities import (
     OpportunityDomain,
@@ -29,6 +30,7 @@ from huntline.interfaces.app import create_app, create_app_from_env
 from huntline.interfaces.container import build_container
 
 __all__ = [
+    "__version__",
     "A2ARegistryConnector",
     "GitHubIssuesConnector",
     "HuntlineService",

@@ -36,6 +36,7 @@ from core_x402 import (
 )
 from fastapi import FastAPI
 
+from huntline._version import __version__
 from huntline.application.service import HuntlineService
 from huntline.domain.ports import SourceConnector
 from huntline.infrastructure.config import HuntlineSettings, ensure_parent_dir
@@ -58,7 +59,9 @@ def _read_optional_pem(path_str: str | None) -> str | None:
     if not path_str:
         return None
     file_path = Path(path_str)
-    return file_path.read_text(encoding="utf-8") if file_path.is_file() else None
+    if not file_path.is_file():
+        raise FileNotFoundError(f"Configured key file not found: {path_str}")
+    return file_path.read_text(encoding="utf-8")
 
 
 def _build_env_verifiers(
@@ -151,11 +154,28 @@ def _connectors_from_settings(
     return connectors
 
 
-async def _run_watch_scheduler(service: HuntlineService, interval_seconds: int) -> None:
-    while True:
-        try:
+async def _run_watch_poll_iteration(service: HuntlineService, store: object | None = None) -> bool:
+    lease_fn = getattr(store, "scheduler_lease", None)
+    if callable(lease_fn):
+        with lease_fn() as acquired:
+            if not acquired:
+                return False
             await service.sync_sources()
             await service.run_watches_once()
+            return True
+    await service.sync_sources()
+    await service.run_watches_once()
+    return True
+
+
+async def _run_watch_scheduler(
+    service: HuntlineService,
+    interval_seconds: int,
+    store: object | None = None,
+) -> None:
+    while True:
+        try:
+            await _run_watch_poll_iteration(service, store)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -238,6 +258,8 @@ def create_app(
     revocation_store: RevocationStore | None = None,
     oauth_metadata: OAuthProtectedResourceMetadata | None = None,
     watch_poll_seconds: int = 0,
+    db_pool_min_size: int = 1,
+    db_pool_max_size: int = 10,
 ) -> FastAPI:
     """Create a standalone Huntline OSS dual-protocol (MCP + A2A) FastAPI app."""
     dsn = database_url if database_url is not None else db_path
@@ -249,6 +271,8 @@ def create_app(
         webhook_dispatcher=webhook_dispatcher,
         webhook_hmac_secret=webhook_hmac_secret,
         revocation_store=revocation_store,
+        db_pool_min_size=db_pool_min_size,
+        db_pool_max_size=db_pool_max_size,
     )
 
     mcp = DualTransportMCPServer(
@@ -274,7 +298,7 @@ def create_app(
         name="Huntline OSS",
         description="Opportunity discovery, filtering, and fit-scoring over local sources.",
         url=f"{base_url.rstrip('/')}/a2a",
-        version="0.1.0",
+        version=__version__,
         auth_schemes=["bearer", "x402"],
         store=container.a2a_store,
         webhook_dispatcher=a2a_dispatcher,
@@ -288,7 +312,7 @@ def create_app(
     )
     app = create_dual_protocol_app(
         title="Huntline OSS",
-        version="0.1.0",
+        version=__version__,
         mcp_server=mcp,
         a2a_router=a2a.create_router(),
         extra_routers=[oss_router],
@@ -319,7 +343,7 @@ def create_app(
             poll_task: asyncio.Task[None] | None = None
             if watch_poll_seconds > 0:
                 poll_task = asyncio.create_task(
-                    _run_watch_scheduler(container.service, watch_poll_seconds)
+                    _run_watch_scheduler(container.service, watch_poll_seconds, container.store)
                 )
             try:
                 yield
@@ -356,6 +380,7 @@ def create_app_from_env(
 ) -> FastAPI:
     """Bootstrap a Huntline OSS FastAPI app from environment variables and optional .env."""
     settings = HuntlineSettings.from_env(env_file)
+    settings.validate_runtime_security()
     dsn = settings.resolved_database_dsn()
     if not is_postgres_dsn(dsn):
         ensure_parent_dir(normalize_sqlite_path(dsn))
@@ -390,6 +415,8 @@ def create_app_from_env(
         revocation_store=revocation_store,
         oauth_metadata=oauth_metadata,
         watch_poll_seconds=settings.watch_poll_seconds,
+        db_pool_min_size=settings.db_pool_min_size,
+        db_pool_max_size=settings.db_pool_max_size,
     )
     app.state.settings = settings
     return app
