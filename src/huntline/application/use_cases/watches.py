@@ -20,6 +20,9 @@ from huntline.domain.ports import AlertDispatcher, HuntlineRepository
 logger = logging.getLogger(__name__)
 
 
+_VALID_WATCH_STATUSES = frozenset({"active", "paused", "cancelled"})
+
+
 class WatchUseCases:
     """Manages radar watch registration and deduplicated concurrent webhook alerting."""
 
@@ -35,6 +38,20 @@ class WatchUseCases:
         self._discovery = discovery
         self._dispatcher = dispatcher
         self._max_concurrency = max(1, max_concurrency)
+
+    def list_watches(self, *, status: str | None = None) -> list[WatchRecord]:
+        return self._store.list_watches(status=status)
+
+    def update_watch_status(self, watch_id: str, status: str) -> WatchRecord:
+        normalized = status.strip().lower()
+        if normalized not in _VALID_WATCH_STATUSES:
+            raise ValueError(
+                f"Invalid watch status {status!r}; expected one of {sorted(_VALID_WATCH_STATUSES)}"
+            )
+        updated = self._store.update_watch_status(watch_id, normalized)
+        if updated is None:
+            raise KeyError(f"Watch {watch_id!r} not found")
+        return updated
 
     def create_watch(
         self,

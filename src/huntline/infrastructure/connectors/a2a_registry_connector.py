@@ -4,13 +4,31 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 
 import httpx
+from core_auth import AuthVerificationError, PublicKeyInput, verify_attestation
 
 from huntline.domain.entities import OpportunityDomain, RawOpportunity
 from huntline.domain.url_policy import validate_http_url
 
 logger = logging.getLogger(__name__)
+
+
+def _verify_card_attestation(
+    token: str | None, trusted_keys: tuple[PublicKeyInput, ...]
+) -> str | None:
+    if not token:
+        return None
+    if not trusted_keys:
+        return token
+    for key in trusted_keys:
+        try:
+            verify_attestation(token, key)
+            return token
+        except AuthVerificationError:
+            continue
+    return None
 
 
 class A2ARegistryConnector:
@@ -26,6 +44,7 @@ class A2ARegistryConnector:
         transport: httpx.AsyncBaseTransport | None = None,
         max_concurrency: int = 8,
         fail_fast: bool = False,
+        trust_public_keys: Sequence[PublicKeyInput] = (),
     ) -> None:
         self.source_id = source_id
         self.source_type = "a2a_registry"
@@ -35,6 +54,7 @@ class A2ARegistryConnector:
         self._transport = transport
         self._max_concurrency = max(1, max_concurrency)
         self._fail_fast = fail_fast
+        self._trust_public_keys = tuple(trust_public_keys)
 
     def _card_to_opportunity(self, url: str, card: dict[str, object]) -> RawOpportunity:
         name = str(card.get("name", "Unnamed Agent"))
@@ -45,7 +65,11 @@ class A2ARegistryConnector:
         raw_schemes = raw_auth.get("schemes") if isinstance(raw_auth, dict) else []
         auth_schemes = [str(s) for s in raw_schemes] if isinstance(raw_schemes, list) else []
         signals = [*auth_schemes, *skill_ids]
-        trust_val = card.get("trust_attestation")
+        raw_trust = card.get("trust_attestation") or card.get("trustAttestation")
+        verified_trust = _verify_card_attestation(
+            str(raw_trust) if isinstance(raw_trust, str) else None,
+            self._trust_public_keys,
+        )
         return RawOpportunity(
             source_id=self.source_id,
             domain=OpportunityDomain.A2A_AGENTS,
@@ -56,7 +80,7 @@ class A2ARegistryConnector:
             language=self.language,
             stack=[s for s in skill_ids if s],
             signals=[s for s in signals if s],
-            trust_attestation=str(trust_val) if isinstance(trust_val, str) else None,
+            trust_attestation=verified_trust,
             raw_payload=card,
         )
 

@@ -77,6 +77,18 @@ def register_mcp_tools(
         return {"watch_id": watch.id, "status": watch.status}
 
     @mcp.tool()
+    async def huntline_list_watches(status: str | None = None) -> list[dict[str, Any]]:
+        """List registered radar watches filtered by optional status."""
+        watches = await asyncio.to_thread(service.list_watches, status=status)
+        return [w.model_dump(mode="json") for w in watches]
+
+    @mcp.tool()
+    async def huntline_update_watch_status(watch_id: str, status: str) -> dict[str, Any]:
+        """Update a watch status ('active', 'paused', or 'cancelled')."""
+        updated = await asyncio.to_thread(service.update_watch_status, watch_id, status)
+        return updated.model_dump(mode="json")
+
+    @mcp.tool()
     async def huntline_verify_target(target: str) -> dict[str, Any]:
         """Revalidate in real time if an opportunity ID or URL is active and within deadline."""
         res = await service.verify_target(target)

@@ -43,12 +43,13 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     HUNTLINE_HOST=0.0.0.0 \
     HUNTLINE_PORT=8002 \
+    HUNTLINE_WORKERS=1 \
     HUNTLINE_DB_PATH=/data/huntline.db
 
 USER appuser
 EXPOSE 8002
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import os, urllib.request; port = os.environ.get('HUNTLINE_PORT', '8002'); urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=3)"]
+    CMD ["python", "-c", "import os, urllib.request; port = os.environ.get('HUNTLINE_PORT', '8002'); urllib.request.urlopen(f'http://127.0.0.1:{port}/ready', timeout=3)"]
 
 CMD ["python", "-m", "huntline"]

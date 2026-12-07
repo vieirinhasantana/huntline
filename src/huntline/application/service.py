@@ -8,7 +8,9 @@ from huntline.application.use_cases.discovery import DiscoveryUseCases
 from huntline.application.use_cases.verification import TargetVerificationUseCase
 from huntline.application.use_cases.watches import WatchUseCases
 from huntline.domain.entities import (
+    OpportunityDomain,
     QualifiedOpportunity,
+    RawOpportunity,
     SearchCriteria,
     VerificationResult,
     WatchDelivery,
@@ -88,6 +90,17 @@ class HuntlineService:
         max_concurrency: int | None = None,
     ) -> list[WatchDelivery]:
         return await self._watches.run_watches_once(now=now, max_concurrency=max_concurrency)
+
+    def list_opportunities(
+        self, *, domain: OpportunityDomain | None = None
+    ) -> list[RawOpportunity]:
+        return self.store.list_opportunities(domain=domain)
+
+    def list_watches(self, *, status: str | None = None) -> list[WatchRecord]:
+        return self._watches.list_watches(status=status)
+
+    def update_watch_status(self, watch_id: str, status: str) -> WatchRecord:
+        return self._watches.update_watch_status(watch_id, status)
 
     async def verify_target(
         self, target: str, *, now: datetime | None = None

@@ -15,6 +15,8 @@ from huntline.domain.ports import SourceConnector
 from huntline.infrastructure.config.settings import HuntlineSettings
 from huntline.infrastructure.connectors import (
     A2ARegistryConnector,
+    GitHubIssuesConnector,
+    JSONAPIConnector,
     RSSFeedConnector,
     StaticListConnector,
 )
@@ -28,9 +30,11 @@ from huntline.interfaces.container import build_container
 
 __all__ = [
     "A2ARegistryConnector",
+    "GitHubIssuesConnector",
     "HuntlineService",
     "HuntlineSettings",
     "HuntlineStore",
+    "JSONAPIConnector",
     "OpportunityDomain",
     "PostgresHuntlineStore",
     "QualifiedOpportunity",

@@ -141,3 +141,85 @@ async def test_huntline_production_hardening_auth_persistence_ops_and_x402(tmp_p
             for _ in range(5)
         ]
         assert 429 in statuses
+
+
+async def test_huntline_oauth_revocation_and_cli_workers(tmp_path: Path) -> None:
+    from huntline.interfaces.cli import build_parser
+
+    keys = MLDSAKeyPair.generate()
+    pub_pem = tmp_path / "pub.pem"
+    pub_pem.write_text(keys.public_pem(), encoding="utf-8")
+
+    db_path = tmp_path / "huntline_rev.db"
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                f"HUNTLINE_DB_PATH={db_path}",
+                "HUNTLINE_REQUIRE_AUTH=true",
+                "HUNTLINE_AUTH_API_KEYS=hl-admin",
+                f"HUNTLINE_AUTH_JWT_PUBLIC_KEY_PATH={pub_pem}",
+                "HUNTLINE_AUTH_JWT_ISSUER=https://auth.huntline.local",
+                "HUNTLINE_WEBHOOK_HMAC_SECRET=hl-hook-sec",
+                "HUNTLINE_WORKERS=3",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    settings = HuntlineSettings.from_env(env_file)
+    assert settings.workers == 3
+    assert settings.webhook_hmac_secret == "hl-hook-sec"
+    assert build_parser().parse_args(["--workers", "2"]).workers == 2
+
+    jwt_tok = sign_jwt(
+        {"agent_id": "hl-rev-agent", "jti": "jti-hl-1"},
+        keys,
+        issuer="https://auth.huntline.local",
+        subject="hl-rev-agent",
+    )
+
+    app = create_app_from_env(env_file)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client,
+    ):
+        oauth_meta = await client.get("/.well-known/oauth-protected-resource")
+        assert oauth_meta.status_code == 200
+        assert oauth_meta.json()["authorization_servers"] == ["https://auth.huntline.local"]
+
+        assert (
+            await client.post(
+                "/mcp",
+                headers={**_MCP_HEADERS, "Authorization": f"Bearer {jwt_tok}"},
+                json=_MCP_LIST_BODY,
+            )
+        ).status_code == 200
+
+        rev_resp = await client.post(
+            "/oss/revocations",
+            headers={"X-API-Key": "hl-admin"},
+            json={"item_id": "jti-hl-1", "reason": "rotated"},
+        )
+        assert rev_resp.status_code == 200
+
+        listed = await client.get("/oss/revocations", headers={"X-API-Key": "hl-admin"})
+        assert listed.status_code == 200
+        assert "jti-hl-1" in listed.json()["revoked_ids"]
+
+        assert (
+            await client.post(
+                "/mcp",
+                headers={**_MCP_HEADERS, "Authorization": f"Bearer {jwt_tok}"},
+                json=_MCP_LIST_BODY,
+            )
+        ).status_code == 401
+        assert (
+            await client.post(
+                "/a2a/tasks",
+                headers={"Authorization": f"Bearer {jwt_tok}"},
+                json={"caller_agent_id": "hl-rev-agent", "skill_id": "huntline-search"},
+            )
+        ).status_code == 401

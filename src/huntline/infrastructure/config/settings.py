@@ -95,6 +95,12 @@ def _load_hardening_env(raw: Mapping[str, str], *, prefix: str) -> dict[str, obj
         ("auth_jwt_audience", f"{prefix}_AUTH_JWT_AUDIENCE", "AGENT_SUITE_AUTH_JWT_AUDIENCE"),
         ("rate_limit_rpm", f"{prefix}_RATE_LIMIT_RPM", "AGENT_SUITE_RATE_LIMIT_RPM"),
         ("max_request_body_bytes", f"{prefix}_MAX_BODY_BYTES", "AGENT_SUITE_MAX_BODY_BYTES"),
+        (
+            "webhook_hmac_secret",
+            f"{prefix}_WEBHOOK_HMAC_SECRET",
+            "AGENT_SUITE_WEBHOOK_HMAC_SECRET",
+        ),
+        ("workers", f"{prefix}_WORKERS", "AGENT_SUITE_WORKERS"),
     )
     for field_name, specific_key, shared_key in opt_map:
         val = _first_nonempty(raw, specific_key, shared_key)
@@ -117,6 +123,11 @@ class HuntlineSettings(BaseModel):
     default_limit: int = Field(default=10, ge=1, le=50)
     rss_feeds: list[str] = Field(default_factory=list)
     a2a_cards: list[str] = Field(default_factory=list)
+    github_repos: list[str] = Field(default_factory=list)
+    github_token: str | None = None
+    json_feeds: list[str] = Field(default_factory=list)
+    trust_public_key_path: str | None = None
+    watch_poll_seconds: int = Field(default=0, ge=0)
     x402_network: str = "base-sepolia"
     x402_asset: str = "USDC"
     x402_pay_to: str | None = None
@@ -132,6 +143,8 @@ class HuntlineSettings(BaseModel):
     rate_limit_rpm: int | None = Field(default=None, ge=1)
     max_request_body_bytes: int = Field(default=1_048_576, ge=1024)
     log_json: bool = False
+    webhook_hmac_secret: str | None = None
+    workers: int = Field(default=1, ge=1, le=64)
 
     def resolved_base_url(self) -> str:
         """Return explicit base_url or construct http://<host>:<port>."""
@@ -160,6 +173,9 @@ class HuntlineSettings(BaseModel):
             "HUNTLINE_BASE_URL": "base_url",
             "HUNTLINE_DB_PATH": "db_path",
             "HUNTLINE_DEFAULT_LIMIT": "default_limit",
+            "HUNTLINE_GITHUB_TOKEN": "github_token",
+            "HUNTLINE_TRUST_PUBLIC_KEY_PATH": "trust_public_key_path",
+            "HUNTLINE_WATCH_POLL_SECONDS": "watch_poll_seconds",
             "X402_NETWORK": "x402_network",
             "X402_ASSET": "x402_asset",
             "X402_PAY_TO": "x402_pay_to",
@@ -172,6 +188,9 @@ class HuntlineSettings(BaseModel):
             if val is not None and val != "":
                 kwargs[field_name] = val
 
+        if not raw.get("HUNTLINE_GITHUB_TOKEN") and raw.get("GITHUB_TOKEN"):
+            kwargs["github_token"] = raw["GITHUB_TOKEN"]
+
         db_url = raw.get("HUNTLINE_DATABASE_URL") or raw.get("DATABASE_URL")
         if db_url:
             kwargs["database_url"] = db_url
@@ -179,6 +198,8 @@ class HuntlineSettings(BaseModel):
         for csv_key, field_name in (
             ("HUNTLINE_RSS_FEEDS", "rss_feeds"),
             ("HUNTLINE_A2A_CARDS", "a2a_cards"),
+            ("HUNTLINE_GITHUB_REPOS", "github_repos"),
+            ("HUNTLINE_JSON_FEEDS", "json_feeds"),
         ):
             if raw.get(csv_key):
                 kwargs[field_name] = _split_csv(raw[csv_key])

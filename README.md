@@ -43,9 +43,9 @@ curl -X POST http://127.0.0.1:8002/oss/sync
 
 | Protocol | Surface |
 | :--- | :--- |
-| MCP tools | `huntline_search`, `huntline_create_watch`, `huntline_verify_target` |
+| MCP tools | `huntline_search`, `huntline_create_watch`, `huntline_list_watches`, `huntline_update_watch_status`, `huntline_verify_target` |
 | A2A skills | `huntline-search`, `huntline-create-watch`, `huntline-verify-target` |
-| REST | `POST /oss/sync`, `POST /oss/watches/run`, `GET /health` |
+| REST & Ops | `POST /oss/sync`, `GET /oss/opportunities`, `GET /oss/watches`, `PATCH /oss/watches/{watch_id}`, `POST /oss/watches/run`, `POST/GET /oss/revocations`, `GET /.well-known/oauth-protected-resource`, `GET /health`, `GET /ready`, `GET /metrics` |
 
 Domains: `b2b_leads`, `jobs`, `tenders`, `a2a_agents`, `custom`.
 
@@ -61,10 +61,16 @@ Copy `.env.example` to `.env`. OS environment variables override `.env`.
 | `HUNTLINE_DB_PATH` | `./huntline.db` | SQLite file |
 | `DATABASE_URL` / `HUNTLINE_DATABASE_URL` | – | PostgreSQL DSN (takes precedence over SQLite) |
 | `HUNTLINE_DEFAULT_LIMIT` | `10` | Default result limit (1–50) |
-| `HUNTLINE_RSS_FEEDS` | – | Comma-separated RSS feed URLs |
-| `HUNTLINE_A2A_CARDS` | – | Comma-separated Agent Card URLs |
+| `HUNTLINE_RSS_FEEDS`, `HUNTLINE_JSON_FEEDS` | – | Comma-separated RSS/JSON feed URLs |
+| `HUNTLINE_GITHUB_REPOS`, `HUNTLINE_GITHUB_TOKEN` | – | Comma-separated `owner/repo` issue feeds + optional GitHub token |
+| `HUNTLINE_A2A_CARDS`, `HUNTLINE_TRUST_PUBLIC_KEY_PATH` | – | Comma-separated Agent Card URLs + PEM key to verify trust badges |
+| `HUNTLINE_WATCH_POLL_SECONDS` | `0` | Background watch sync/dispatch interval (`0` disables scheduler) |
 | `X402_PAY_TO`, `X402_SEARCH_PRICE_MICROS` | – / `0` | Enable x402 payment on `/a2a/tasks` when both set |
-| `X402_NETWORK` / `X402_ASSET` | `base-sepolia` / `USDC` | x402 settings |
+| `X402_NETWORK`, `X402_ASSET`, `X402_FACILITATOR_URL` | `base-sepolia` / `USDC` / – | x402 settings and remote facilitator endpoint |
+| `HUNTLINE_REQUIRE_AUTH`, `HUNTLINE_AUTH_API_KEYS` | `false` / – | Require Bearer JWT or `X-API-Key` on `/mcp`, `/a2a/*`, `/oss/*` |
+| `HUNTLINE_AUTH_JWT_PUBLIC_KEY_PATH`, `HUNTLINE_AUTH_JWT_ISSUER`, `HUNTLINE_AUTH_JWT_AUDIENCE` | – | ML-DSA-65 JWT verification + OAuth resource metadata |
+| `HUNTLINE_CORS_ORIGINS`, `HUNTLINE_RATE_LIMIT_RPM`, `HUNTLINE_MAX_BODY_BYTES` | – / – / `1048576` | Edge CORS, per-client rate limiting, and body cap |
+| `HUNTLINE_WEBHOOK_HMAC_SECRET`, `HUNTLINE_WORKERS`, `AGENT_SUITE_LOG_JSON` | – / `1` / `false` | Signed A2A/watch webhooks, multi-worker Uvicorn, JSON logs |
 
 ## PostgreSQL
 
@@ -79,9 +85,9 @@ uv run python -m huntline
 Slim multi-stage image (`python:3.12-slim`), non-root user, data in `/data`:
 
 ```bash
-docker compose up --build                       # SQLite
-DATABASE_URL=postgresql://huntline:huntline@postgres:5432/huntline \
-  docker compose --profile postgres up --build  # PostgreSQL
+docker compose up --build                       # SQLite (dev/local)
+POSTGRES_PASSWORD=secret HUNTLINE_AUTH_API_KEYS=hl-prod-key \
+  docker compose -f docker-compose.prod.yml up -d --build  # Production (PostgreSQL + auth + workers)
 ```
 
 ## Architecture

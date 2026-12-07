@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import httpx
 from core_a2a import TaskStore, WebhookDispatcher, create_task_store
+from core_auth import RevocationStore, create_revocation_store
 from core_x402 import X402ReplayStore
 
 from huntline.application.service import HuntlineService
@@ -21,6 +22,7 @@ class HuntlineContainer:
 
     store: HuntlineRepository
     a2a_store: TaskStore
+    revocation_store: RevocationStore
     probe: HttpxTargetProbe
     dispatcher: A2AWebhookAlertDispatcher
     service: HuntlineService
@@ -38,6 +40,9 @@ class HuntlineContainer:
         close_a2a = getattr(self.a2a_store, "close", None)
         if callable(close_a2a):
             close_a2a()
+        close_rev = getattr(self.revocation_store, "close", None)
+        if callable(close_rev):
+            close_rev()
         close_replay = getattr(self.x402_replay_store, "close", None)
         if callable(close_replay):
             close_replay()
@@ -51,13 +56,20 @@ def build_container(
     connectors: list[SourceConnector] | None = None,
     http_transport: httpx.AsyncBaseTransport | None = None,
     webhook_dispatcher: WebhookDispatcher | None = None,
+    webhook_hmac_secret: str | None = None,
+    revocation_store: RevocationStore | None = None,
 ) -> HuntlineContainer:
     """Instantiate SQLite or PostgreSQL adapters and wire them into HuntlineService."""
     dsn = database_url if database_url is not None else db_path
     store = create_huntline_store(dsn)
     a2a_store = create_task_store(dsn)
+    resolved_revocation = revocation_store or create_revocation_store(dsn)
     probe = HttpxTargetProbe(transport=http_transport)
-    dispatcher = A2AWebhookAlertDispatcher(webhook_dispatcher)
+    resolved_dispatcher = webhook_dispatcher or WebhookDispatcher(
+        hmac_secret=webhook_hmac_secret,
+        transport=http_transport,
+    )
+    dispatcher = A2AWebhookAlertDispatcher(resolved_dispatcher)
     service = HuntlineService(
         store=store,
         connectors=connectors,
@@ -67,6 +79,7 @@ def build_container(
     return HuntlineContainer(
         store=store,
         a2a_store=a2a_store,
+        revocation_store=resolved_revocation,
         probe=probe,
         dispatcher=dispatcher,
         service=service,

@@ -203,10 +203,16 @@ class HuntlineStore:
             return watch.model_copy(deep=True)
 
     def list_active_watches(self) -> list[WatchRecord]:
+        return self.list_watches(status="active")
+
+    def list_watches(self, *, status: str | None = None) -> list[WatchRecord]:
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM watches WHERE status = 'active'"
-            ).fetchall()
+            if status is not None:
+                rows = self._conn.execute(
+                    "SELECT * FROM watches WHERE status = ?", (status,)
+                ).fetchall()
+            else:
+                rows = self._conn.execute("SELECT * FROM watches").fetchall()
         return [
             WatchRecord(
                 id=r["id"],
@@ -221,6 +227,30 @@ class HuntlineStore:
             )
             for r in rows
         ]
+
+    def update_watch_status(self, watch_id: str, status: str) -> WatchRecord | None:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE watches SET status = ? WHERE id = ?", (status, watch_id)
+            )
+            if cur.rowcount == 0:
+                return None
+            r = self._conn.execute(
+                "SELECT * FROM watches WHERE id = ?", (watch_id,)
+            ).fetchone()
+            if r is None:
+                return None
+            return WatchRecord(
+                id=r["id"],
+                org_id=r["org_id"],
+                agent_id=r["agent_id"],
+                criteria=SearchCriteria.model_validate_json(r["criteria_json"]),
+                min_score=r["min_score"],
+                schedule=r["schedule"],
+                callback_url=r["callback_url"],
+                status=r["status"],
+                created_at=datetime.now(UTC),
+            )
 
     def was_delivered(self, watch_id: str, opportunity_id: str) -> bool:
         with self._lock:

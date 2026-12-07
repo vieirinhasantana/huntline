@@ -1,0 +1,59 @@
+services:
+  huntline:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agent-suite-huntline:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HUNTLINE_HOST: 0.0.0.0
+      HUNTLINE_PORT: 8002
+      HUNTLINE_WORKERS: ${HUNTLINE_WORKERS:-2}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-huntline}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-huntline}
+      HUNTLINE_REQUIRE_AUTH: "true"
+      HUNTLINE_AUTH_API_KEYS: ${HUNTLINE_AUTH_API_KEYS:?Set HUNTLINE_AUTH_API_KEYS}
+      HUNTLINE_RATE_LIMIT_RPM: ${HUNTLINE_RATE_LIMIT_RPM:-120}
+      HUNTLINE_MAX_BODY_BYTES: ${HUNTLINE_MAX_BODY_BYTES:-1048576}
+      HUNTLINE_CORS_ORIGINS: ${HUNTLINE_CORS_ORIGINS:-}
+      HUNTLINE_WEBHOOK_HMAC_SECRET: ${HUNTLINE_WEBHOOK_HMAC_SECRET:-}
+      AGENT_SUITE_LOG_JSON: "true"
+    ports:
+      - "${HUNTLINE_PORT:-8002}:8002"
+    volumes:
+      - huntline_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; port = os.environ.get('HUNTLINE_PORT', '8002'); urllib.request.urlopen(f'http://127.0.0.1:{port}/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-huntline}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-huntline}
+    volumes:
+      - huntline_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-huntline} -d ${POSTGRES_DB:-huntline}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  huntline_data:
+  huntline_pgdata:

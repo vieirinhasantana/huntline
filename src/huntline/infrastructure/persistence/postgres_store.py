@@ -239,8 +239,16 @@ class PostgresHuntlineStore:
             return watch.model_copy(deep=True)
 
     def list_active_watches(self) -> list[WatchRecord]:
+        return self.list_watches(status="active")
+
+    def list_watches(self, *, status: str | None = None) -> list[WatchRecord]:
         with self._borrow_conn() as conn:
-            rows = pg_fetchall(conn, "SELECT * FROM watches WHERE status = 'active'")
+            if status is not None:
+                rows = pg_fetchall(
+                    conn, "SELECT * FROM watches WHERE status = %s", (status,)
+                )
+            else:
+                rows = pg_fetchall(conn, "SELECT * FROM watches")
         return [
             WatchRecord(
                 id=r["id"],
@@ -255,6 +263,27 @@ class PostgresHuntlineStore:
             )
             for r in rows
         ]
+
+    def update_watch_status(self, watch_id: str, status: str) -> WatchRecord | None:
+        with self._borrow_conn() as conn:
+            row = pg_fetchone(
+                conn,
+                "UPDATE watches SET status = %s WHERE id = %s RETURNING *",
+                (status, watch_id),
+            )
+            if row is None:
+                return None
+            return WatchRecord(
+                id=row["id"],
+                org_id=row["org_id"],
+                agent_id=row["agent_id"],
+                criteria=SearchCriteria.model_validate_json(row["criteria_json"]),
+                min_score=int(row["min_score"]),
+                schedule=row["schedule"],
+                callback_url=row["callback_url"],
+                status=row["status"],
+                created_at=datetime.now(UTC),
+            )
 
     def was_delivered(self, watch_id: str, opportunity_id: str) -> bool:
         with self._borrow_conn() as conn:
