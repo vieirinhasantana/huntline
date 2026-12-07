@@ -1,7 +1,7 @@
 # AGENTS.md — `huntline` Guide for Coding Agents
 
 ## 1. Purpose & Core Consumption
-`huntline` is the standalone Open Source opportunity discovery, deterministic qualification radar, and live target verification server (`agent-suite-huntline`). It consumes `agent-suite-oss>=0.1.0` from PyPI (`core_a2a`, `core_mcp`).
+`huntline` is the standalone Open Source opportunity discovery, deterministic qualification radar, and live target verification server (`agent-suite-huntline`). It consumes `agent-suite-oss>=0.2.0` from PyPI (`core_a2a`, `core_mcp`).
 
 ## 2. Clean Architecture Folder Map (`src/huntline/`)
 Dependencies point strictly **inward**: `interfaces -> application / infrastructure -> domain`.
@@ -37,7 +37,7 @@ Dependencies point strictly **inward**: `interfaces -> application / infrastruct
 - **New MCP tool, A2A skill, or REST endpoint:** add to `interfaces/mcp_tools.py`, `interfaces/a2a_skills.py`, or `interfaces/http_routes.py`.
 
 ## 4. Non-Negotiable Rules
-1. Keep `agent-suite-oss>=0.1.0` pointed at PyPI in `pyproject.toml` (never import `perkfold` or `classloom`).
+1. Keep `agent-suite-oss>=0.2.0` pointed at PyPI in `pyproject.toml` (never import `perkfold` or `classloom`).
 2. Preserve `<!DOCTYPE`/`<!ENTITY` rejection in `RSSFeedConnector` and SSRF IP blocking in `domain/url_policy.py`.
 3. `tests/unit/test_architecture.py` enforces layer import direction; Ruff enforces `E, W, F, I, N, UP, B, SIM, C90` (`max-complexity = 12`).
 

@@ -9,7 +9,7 @@ description = "Open-source Huntline MCP/A2A opportunity discovery and scoring se
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 dependencies = [
-  "agent-suite-oss>=0.1.0",
+  "agent-suite-oss>=0.2.0",
 ]
 
 [project.optional-dependencies]
