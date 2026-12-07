@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.jpg" alt="Huntline logo" width="240" />
+</p>
+
 # Huntline
 
 [![CI](https://github.com/vieirinhasantana/huntline/actions/workflows/ci.yml/badge.svg)](https://github.com/vieirinhasantana/huntline/actions/workflows/ci.yml)
