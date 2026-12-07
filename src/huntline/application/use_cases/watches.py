@@ -1,18 +1,27 @@
-"""Continuous radar watch creation and notification delivery use cases."""
+"""Continuous radar watch creation and resilient concurrent notification delivery."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import UTC, datetime
 
 from core_a2a import uuid7
 
 from huntline.application.use_cases.discovery import DiscoveryUseCases
-from huntline.domain.entities import SearchCriteria, WatchDelivery, WatchRecord
+from huntline.domain.entities import (
+    QualifiedOpportunity,
+    SearchCriteria,
+    WatchDelivery,
+    WatchRecord,
+)
 from huntline.domain.ports import AlertDispatcher, HuntlineRepository
+
+logger = logging.getLogger(__name__)
 
 
 class WatchUseCases:
-    """Manages radar watch registration and deduplicated webhook alerting."""
+    """Manages radar watch registration and deduplicated concurrent webhook alerting."""
 
     def __init__(
         self,
@@ -20,10 +29,12 @@ class WatchUseCases:
         store: HuntlineRepository,
         discovery: DiscoveryUseCases,
         dispatcher: AlertDispatcher | None = None,
+        max_concurrency: int = 8,
     ) -> None:
         self._store = store
         self._discovery = discovery
         self._dispatcher = dispatcher
+        self._max_concurrency = max(1, max_concurrency)
 
     def create_watch(
         self,
@@ -47,13 +58,10 @@ class WatchUseCases:
         )
         return self._store.save_watch(watch)
 
-    async def run_watches_once(self, *, now: datetime | None = None) -> list[WatchDelivery]:
-        """Evaluate all active watches and push new matches via AlertDispatcher."""
-        if self._dispatcher is None:
-            raise RuntimeError("AlertDispatcher is not configured")
-
-        now_dt = now or datetime.now(UTC)
-        deliveries: list[WatchDelivery] = []
+    def _collect_pending_watches(
+        self, now_dt: datetime
+    ) -> list[tuple[WatchRecord, list[QualifiedOpportunity]]]:
+        pending: list[tuple[WatchRecord, list[QualifiedOpportunity]]] = []
         for watch in self._store.list_active_watches():
             matches = [
                 m
@@ -61,19 +69,52 @@ class WatchUseCases:
                 if m.fit_score >= watch.min_score
                 and not self._store.was_delivered(watch.id, m.id)
             ]
-            if not matches:
-                continue
+            if matches:
+                pending.append((watch, matches))
+        return pending
 
+    def _record_deliveries(self, deliveries: list[WatchDelivery]) -> None:
+        for dlv in deliveries:
+            if dlv.delivered:
+                self._store.record_delivery(dlv)
+
+    async def run_watches_once(
+        self,
+        *,
+        now: datetime | None = None,
+        max_concurrency: int | None = None,
+    ) -> list[WatchDelivery]:
+        """Evaluate all active watches and push new matches concurrently with fault isolation."""
+        if self._dispatcher is None:
+            raise RuntimeError("AlertDispatcher is not configured")
+
+        dispatcher = self._dispatcher
+        now_dt = now or datetime.now(UTC)
+        pending = await asyncio.to_thread(self._collect_pending_watches, now_dt)
+        if not pending:
+            return []
+
+        sem = asyncio.Semaphore(max(1, max_concurrency or self._max_concurrency))
+
+        async def _dispatch_one(
+            watch: WatchRecord, matches: list[QualifiedOpportunity]
+        ) -> list[WatchDelivery]:
             task_id = uuid7()
-            ok = await self._dispatcher.notify_watch_matches(
-                task_id=task_id,
-                watch=watch,
-                matches=matches,
-                criteria_payload=watch.criteria.model_dump(mode="json"),
-                now=now_dt,
-            )
-            for match in matches:
-                dlv = WatchDelivery(
+            try:
+                async with sem:
+                    ok = await dispatcher.notify_watch_matches(
+                        task_id=task_id,
+                        watch=watch,
+                        matches=matches,
+                        criteria_payload=watch.criteria.model_dump(mode="json"),
+                        now=now_dt,
+                    )
+            except Exception as exc:
+                logger.warning("Watch %s webhook dispatch failed: %s", watch.id, exc)
+                ok = False
+
+            batch = [
+                WatchDelivery(
                     watch_id=watch.id,
                     opportunity_id=match.id,
                     fit_score=match.fit_score,
@@ -81,7 +122,10 @@ class WatchUseCases:
                     task_id=task_id,
                     sent_at=now_dt,
                 )
-                if ok:
-                    self._store.record_delivery(dlv)
-                deliveries.append(dlv)
-        return deliveries
+                for match in matches
+            ]
+            await asyncio.to_thread(self._record_deliveries, batch)
+            return batch
+
+        nested = await asyncio.gather(*(_dispatch_one(w, m) for w, m in pending))
+        return [dlv for group in nested for dlv in group]

@@ -45,8 +45,15 @@ class HuntlineService:
     def register_connector(self, connector: SourceConnector) -> None:
         self._discovery.register_connector(connector)
 
-    async def sync_sources(self) -> int:
-        return await self._discovery.sync_sources()
+    async def sync_sources(
+        self,
+        *,
+        max_concurrency: int | None = None,
+        fail_fast: bool = False,
+    ) -> int:
+        return await self._discovery.sync_sources(
+            max_concurrency=max_concurrency, fail_fast=fail_fast
+        )
 
     def search(
         self, criteria: SearchCriteria, *, now: datetime | None = None
@@ -74,8 +81,13 @@ class HuntlineService:
             agent_id=agent_id,
         )
 
-    async def run_watches_once(self, *, now: datetime | None = None) -> list[WatchDelivery]:
-        return await self._watches.run_watches_once(now=now)
+    async def run_watches_once(
+        self,
+        *,
+        now: datetime | None = None,
+        max_concurrency: int | None = None,
+    ) -> list[WatchDelivery]:
+        return await self._watches.run_watches_once(now=now, max_concurrency=max_concurrency)
 
     async def verify_target(
         self, target: str, *, now: datetime | None = None

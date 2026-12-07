@@ -248,6 +248,15 @@ class HuntlineStore:
                 ),
             )
 
+    def ping(self) -> bool:
+        """Check SQLite connection readiness with a lightweight SELECT 1 probe."""
+        try:
+            with self._lock:
+                self._conn.execute("SELECT 1").fetchone()
+            return True
+        except Exception:
+            return False
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()

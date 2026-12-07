@@ -16,6 +16,12 @@ class A2AWebhookAlertDispatcher:
     def __init__(self, webhook_dispatcher: WebhookDispatcher | None = None) -> None:
         self._dispatcher = webhook_dispatcher or WebhookDispatcher()
 
+    async def aclose(self) -> None:
+        """Close the underlying WebhookDispatcher HTTP pool if supported."""
+        aclose = getattr(self._dispatcher, "aclose", None)
+        if callable(aclose):
+            await aclose()
+
     async def notify_watch_matches(
         self,
         *,

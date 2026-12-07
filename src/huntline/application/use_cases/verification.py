@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 from huntline.domain.entities import RawOpportunity, VerificationResult
@@ -37,7 +38,7 @@ class TargetVerificationUseCase:
             raise RuntimeError("TargetProbe is not configured")
 
         now_dt = now or datetime.now(UTC)
-        opp = self._store.get_opportunity_by_id_or_url(target)
+        opp = await asyncio.to_thread(self._store.get_opportunity_by_id_or_url, target)
         url = opp.source_url if opp is not None else target
         within_deadline = _is_within_deadline(opp, now_dt)
 
@@ -60,7 +61,7 @@ class TargetVerificationUseCase:
 
         active = reachable and within_deadline
         if opp is not None and active:
-            self._store.mark_verified(opp.id, now_dt)
+            await asyncio.to_thread(self._store.mark_verified, opp.id, now_dt)
 
         return VerificationResult(
             target=url,

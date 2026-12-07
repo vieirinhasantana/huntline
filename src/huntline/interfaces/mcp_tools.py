@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from core_mcp import DualTransportMCPServer, get_current_auth
@@ -21,7 +22,7 @@ def register_mcp_tools(
     """Register Huntline discovery, watch, and verification MCP tools."""
 
     @mcp.tool()
-    def huntline_search(
+    async def huntline_search(
         domain: str,
         region: str | None = None,
         language: str | None = None,
@@ -42,10 +43,11 @@ def register_mcp_tools(
             limit=default_limit if limit is None else limit,
             prefer_certified=prefer_certified,
         )
-        return [item.model_dump(mode="json") for item in service.search(criteria)]
+        items = await asyncio.to_thread(service.search, criteria)
+        return [item.model_dump(mode="json") for item in items]
 
     @mcp.tool()
-    def huntline_create_watch(
+    async def huntline_create_watch(
         domain: str,
         callback_url: str,
         min_score: int = 70,
@@ -58,7 +60,8 @@ def register_mcp_tools(
         auth = get_current_auth()
         agent_id = auth.agent_id if auth and auth.agent_id else default_agent_id
         org_id = auth.org_id if auth and auth.org_id else default_org_id
-        watch = service.create_watch(
+        watch = await asyncio.to_thread(
+            service.create_watch,
             criteria=SearchCriteria(
                 domain=OpportunityDomain(domain),
                 region=region,

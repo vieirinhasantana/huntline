@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from core_a2a import A2AServer, TaskEnvelope, TaskRecord
@@ -27,7 +28,7 @@ def register_a2a_skills(
         payload = dict(envelope.input)
         payload.setdefault("limit", default_limit)
         criteria = SearchCriteria.model_validate(payload)
-        items = service.search(criteria)
+        items = await asyncio.to_thread(service.search, criteria)
         return {"items": [i.model_dump(mode="json") for i in items]}
 
     @a2a.skill(
@@ -39,7 +40,8 @@ def register_a2a_skills(
         envelope: TaskEnvelope, task: TaskRecord
     ) -> dict[str, Any]:
         criteria = SearchCriteria.model_validate(envelope.input["criteria"])
-        watch = service.create_watch(
+        watch = await asyncio.to_thread(
+            service.create_watch,
             criteria=criteria,
             min_score=int(envelope.input.get("min_score", 70)),
             schedule=str(envelope.input.get("schedule", "hourly")),

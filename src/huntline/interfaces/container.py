@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx
-from core_a2a import WebhookDispatcher
+from core_a2a import TaskStore, WebhookDispatcher, create_task_store
+from core_x402 import X402ReplayStore
 
 from huntline.application.service import HuntlineService
 from huntline.domain.ports import HuntlineRepository, SourceConnector
@@ -19,9 +20,28 @@ class HuntlineContainer:
     """Holds wired infrastructure and application dependencies."""
 
     store: HuntlineRepository
+    a2a_store: TaskStore
     probe: HttpxTargetProbe
     dispatcher: A2AWebhookAlertDispatcher
     service: HuntlineService
+    x402_replay_store: X402ReplayStore | None = None
+
+    def check_readiness(self) -> bool:
+        """Check backing database connectivity for /ready health probes."""
+        ping = getattr(self.store, "ping", None)
+        return bool(ping()) if callable(ping) else True
+
+    async def aclose(self) -> None:
+        """Close pooled HTTP probe/dispatcher clients and persistence stores."""
+        await self.probe.aclose()
+        await self.dispatcher.aclose()
+        close_a2a = getattr(self.a2a_store, "close", None)
+        if callable(close_a2a):
+            close_a2a()
+        close_replay = getattr(self.x402_replay_store, "close", None)
+        if callable(close_replay):
+            close_replay()
+        self.store.close()
 
 
 def build_container(
@@ -35,6 +55,7 @@ def build_container(
     """Instantiate SQLite or PostgreSQL adapters and wire them into HuntlineService."""
     dsn = database_url if database_url is not None else db_path
     store = create_huntline_store(dsn)
+    a2a_store = create_task_store(dsn)
     probe = HttpxTargetProbe(transport=http_transport)
     dispatcher = A2AWebhookAlertDispatcher(webhook_dispatcher)
     service = HuntlineService(
@@ -43,4 +64,10 @@ def build_container(
         target_probe=probe,
         alert_dispatcher=dispatcher,
     )
-    return HuntlineContainer(store=store, probe=probe, dispatcher=dispatcher, service=service)
+    return HuntlineContainer(
+        store=store,
+        a2a_store=a2a_store,
+        probe=probe,
+        dispatcher=dispatcher,
+        service=service,
+    )

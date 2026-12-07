@@ -1,9 +1,11 @@
-"""PostgreSQL repository adapter implementing HuntlineRepository."""
+"""Thread-safe PostgreSQL repository adapter with lock-free connection pooling."""
 
 from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,7 +18,7 @@ from huntline.domain.entities import (
 )
 from huntline.domain.pipeline import canonical_opportunity_hash
 from huntline.infrastructure.persistence.postgres_connection import (
-    connect_postgres,
+    PostgresConnectionPool,
     pg_execute,
     pg_fetchall,
     pg_fetchone,
@@ -74,15 +76,35 @@ _PG_SCHEMA_STATEMENTS: tuple[str, ...] = (
 class PostgresHuntlineStore:
     """Thread-safe PostgreSQL store implementing HuntlineRepository."""
 
-    def __init__(self, dsn: str = "", *, conn: Any | None = None) -> None:
-        if conn is None and not dsn:
-            raise ValueError("Provide a PostgreSQL DSN or an explicit DB-API connection")
+    def __init__(
+        self,
+        dsn: str = "",
+        *,
+        conn: Any | None = None,
+        pool: PostgresConnectionPool | None = None,
+    ) -> None:
+        if conn is None and pool is None and not dsn:
+            raise ValueError("Provide a PostgreSQL DSN, pool, or an explicit DB-API connection")
         self._dsn = dsn
-        self._lock = threading.RLock()
-        self._conn = conn if conn is not None else connect_postgres(dsn)
-        with self._lock:
+        self._direct_lock = threading.RLock()
+        self._direct_conn = conn
+        self._pool = (
+            pool if pool is not None else (PostgresConnectionPool(dsn) if conn is None else None)
+        )
+        self._owns_pool = conn is None and pool is None
+        with self._borrow_conn() as active:
             for stmt in _PG_SCHEMA_STATEMENTS:
-                pg_execute(self._conn, stmt)
+                pg_execute(active, stmt)
+
+    @contextmanager
+    def _borrow_conn(self) -> Iterator[Any]:
+        if self._direct_conn is not None:
+            with self._direct_lock:
+                yield self._direct_conn
+            return
+        assert self._pool is not None
+        with self._pool.connection() as pooled:
+            yield pooled
 
     def upsert_source(
         self,
@@ -94,9 +116,9 @@ class PostgresHuntlineStore:
         rate_limit: int = 60,
         last_sync_at: datetime | None = None,
     ) -> None:
-        with self._lock:
+        with self._borrow_conn() as conn:
             pg_execute(
-                self._conn,
+                conn,
                 """
                 INSERT INTO sources (id, name, type, config_json, rate_limit, last_sync_at)
                 VALUES (%s, %s, %s, %s, %s, %s)
@@ -117,16 +139,16 @@ class PostgresHuntlineStore:
 
     def upsert_opportunity(self, item: RawOpportunity) -> tuple[RawOpportunity, bool]:
         c_hash = canonical_opportunity_hash(item.source_url, item.entity, item.published_at)
-        with self._lock:
+        with self._borrow_conn() as conn:
             existing = pg_fetchone(
-                self._conn,
+                conn,
                 "SELECT id FROM opportunities WHERE canonical_hash = %s",
                 (c_hash,),
             )
             if existing is not None:
                 stored = item.model_copy(update={"id": existing["id"]})
                 pg_execute(
-                    self._conn,
+                    conn,
                     """
                     UPDATE opportunities
                     SET payload_json = %s, source_url = %s, expires_at = %s
@@ -142,7 +164,7 @@ class PostgresHuntlineStore:
                 return stored, False
 
             pg_execute(
-                self._conn,
+                conn,
                 """
                 INSERT INTO opportunities (
                     id, source_id, canonical_hash, domain, payload_json,
@@ -165,38 +187,38 @@ class PostgresHuntlineStore:
     def list_opportunities(
         self, *, domain: OpportunityDomain | None = None
     ) -> list[RawOpportunity]:
-        with self._lock:
+        with self._borrow_conn() as conn:
             if domain is not None:
                 rows = pg_fetchall(
-                    self._conn,
+                    conn,
                     "SELECT payload_json FROM opportunities WHERE domain = %s",
                     (domain.value,),
                 )
             else:
-                rows = pg_fetchall(self._conn, "SELECT payload_json FROM opportunities")
+                rows = pg_fetchall(conn, "SELECT payload_json FROM opportunities")
         return [RawOpportunity.model_validate_json(r["payload_json"]) for r in rows]
 
     def get_opportunity_by_id_or_url(self, target: str) -> RawOpportunity | None:
-        with self._lock:
+        with self._borrow_conn() as conn:
             row = pg_fetchone(
-                self._conn,
+                conn,
                 "SELECT payload_json FROM opportunities WHERE id = %s OR source_url = %s",
                 (target, target),
             )
             return RawOpportunity.model_validate_json(row["payload_json"]) if row else None
 
     def mark_verified(self, opportunity_id: str, verified_at: datetime) -> None:
-        with self._lock:
+        with self._borrow_conn() as conn:
             pg_execute(
-                self._conn,
+                conn,
                 "UPDATE opportunities SET verified_at = %s WHERE id = %s",
                 (verified_at.isoformat(), opportunity_id),
             )
 
     def save_watch(self, watch: WatchRecord) -> WatchRecord:
-        with self._lock:
+        with self._borrow_conn() as conn:
             pg_execute(
-                self._conn,
+                conn,
                 """
                 INSERT INTO watches (
                     id, org_id, agent_id, criteria_json, min_score,
@@ -217,10 +239,8 @@ class PostgresHuntlineStore:
             return watch.model_copy(deep=True)
 
     def list_active_watches(self) -> list[WatchRecord]:
-        with self._lock:
-            rows = pg_fetchall(
-                self._conn, "SELECT * FROM watches WHERE status = 'active'"
-            )
+        with self._borrow_conn() as conn:
+            rows = pg_fetchall(conn, "SELECT * FROM watches WHERE status = 'active'")
         return [
             WatchRecord(
                 id=r["id"],
@@ -237,18 +257,18 @@ class PostgresHuntlineStore:
         ]
 
     def was_delivered(self, watch_id: str, opportunity_id: str) -> bool:
-        with self._lock:
+        with self._borrow_conn() as conn:
             row = pg_fetchone(
-                self._conn,
+                conn,
                 "SELECT 1 AS hit FROM deliveries WHERE watch_id = %s AND opportunity_id = %s",
                 (watch_id, opportunity_id),
             )
             return row is not None
 
     def record_delivery(self, delivery: WatchDelivery) -> None:
-        with self._lock:
+        with self._borrow_conn() as conn:
             pg_execute(
-                self._conn,
+                conn,
                 """
                 INSERT INTO deliveries (
                     id, watch_id, opportunity_id, fit_score, sent_at, task_id
@@ -265,6 +285,18 @@ class PostgresHuntlineStore:
                 ),
             )
 
+    def ping(self) -> bool:
+        """Check PostgreSQL connection readiness with a lightweight SELECT 1 probe."""
+        try:
+            with self._borrow_conn() as conn:
+                pg_fetchone(conn, "SELECT 1 AS ok")
+            return True
+        except Exception:
+            return False
+
     def close(self) -> None:
-        with self._lock:
-            self._conn.close()
+        with self._direct_lock:
+            if self._direct_conn is not None:
+                self._direct_conn.close()
+            elif self._owns_pool and self._pool is not None:
+                self._pool.close()
