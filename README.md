@@ -11,7 +11,7 @@
 
 **Opportunity discovery for AI agents.** Huntline is an open-source MCP + A2A server that collects opportunities from pluggable sources, filters and scores them deterministically, and re-verifies them live.
 
-Website: https://huntline.dev · API: `https://api.huntline.dev` · Built on [`agent-suite-oss`](https://agent-suite.dev).
+Website: https://huntline.dev · MCP: `https://huntline.dev/mcp` · Built on [`agent-suite-oss`](https://agent-suite.dev).
 
 ## Features
 
@@ -58,7 +58,7 @@ Copy `.env.example` to `.env`. OS environment variables override `.env`.
 | :--- | :--- | :--- |
 | `AGENT_SUITE_AGENT_ID` / `AGENT_SUITE_ORG_ID` | `huntline-agent-01` / `local-org` | Default identity for watches |
 | `HUNTLINE_HOST` / `HUNTLINE_PORT` | `127.0.0.1` / `8002` | HTTP bind address |
-| `HUNTLINE_BASE_URL` | derived | Public URL advertised in the Agent Card (`https://api.huntline.dev` in prod) |
+| `HUNTLINE_BASE_URL` | derived | Public URL advertised in the Agent Card (`https://huntline.dev` in prod) |
 | `HUNTLINE_DB_PATH` | `./huntline.db` | SQLite file |
 | `DATABASE_URL` / `HUNTLINE_DATABASE_URL` | – | PostgreSQL DSN (takes precedence over SQLite) |
 | `HUNTLINE_DEFAULT_LIMIT` | `10` | Default result limit (1–50) |

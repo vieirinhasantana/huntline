@@ -14,7 +14,7 @@ services:
       HUNTLINE_ENV: production
       HUNTLINE_HOST: 0.0.0.0
       HUNTLINE_PORT: 8002
-      HUNTLINE_BASE_URL: ${HUNTLINE_BASE_URL:-https://api.huntline.dev}
+      HUNTLINE_BASE_URL: ${HUNTLINE_BASE_URL:-https://huntline.dev}
       HUNTLINE_WORKERS: ${HUNTLINE_WORKERS:-2}
       DATABASE_URL: postgresql://${POSTGRES_USER:-huntline}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-huntline}
       HUNTLINE_DB_POOL_MIN_SIZE: ${HUNTLINE_DB_POOL_MIN_SIZE:-2}
