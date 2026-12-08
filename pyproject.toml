@@ -38,7 +38,8 @@ async-postgres = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/vieirinhasantana/huntline"
+Homepage = "https://huntline.dev"
+Documentation = "https://huntline.dev"
 Repository = "https://github.com/vieirinhasantana/huntline"
 Issues = "https://github.com/vieirinhasantana/huntline/issues"
 

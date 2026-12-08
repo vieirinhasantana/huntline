@@ -4,13 +4,14 @@
 
 # Huntline
 
+[![Website](https://img.shields.io/badge/website-huntline.dev-111111.svg)](https://huntline.dev)
 [![CI](https://github.com/vieirinhasantana/huntline/actions/workflows/ci.yml/badge.svg)](https://github.com/vieirinhasantana/huntline/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-111111.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-111111.svg)](LICENSE)
 
 **Opportunity discovery for AI agents.** Huntline is an open-source MCP + A2A server that collects opportunities from pluggable sources, filters and scores them deterministically, and re-verifies them live.
 
-Built on [`agent-suite-oss`](https://pypi.org/project/agent-suite-oss/).
+Website: https://huntline.dev · API: `https://api.huntline.dev` · Built on [`agent-suite-oss`](https://agent-suite.dev).
 
 ## Features
 
@@ -57,7 +58,7 @@ Copy `.env.example` to `.env`. OS environment variables override `.env`.
 | :--- | :--- | :--- |
 | `AGENT_SUITE_AGENT_ID` / `AGENT_SUITE_ORG_ID` | `huntline-agent-01` / `local-org` | Default identity for watches |
 | `HUNTLINE_HOST` / `HUNTLINE_PORT` | `127.0.0.1` / `8002` | HTTP bind address |
-| `HUNTLINE_BASE_URL` | derived | Public URL advertised in the Agent Card |
+| `HUNTLINE_BASE_URL` | derived | Public URL advertised in the Agent Card (`https://api.huntline.dev` in prod) |
 | `HUNTLINE_DB_PATH` | `./huntline.db` | SQLite file |
 | `DATABASE_URL` / `HUNTLINE_DATABASE_URL` | – | PostgreSQL DSN (takes precedence over SQLite) |
 | `HUNTLINE_DEFAULT_LIMIT` | `10` | Default result limit (1–50) |
